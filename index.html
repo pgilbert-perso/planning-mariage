@@ -12,6 +12,12 @@
   .setup-screen h2 { font-family: Georgia, serif; color: #C15E26; }
   .setup-screen code { background: #F0E4CE; padding: 2px 6px; border-radius: 4px; font-size: 13px; }
   .setup-screen ol { padding-left: 20px; }
+
+@media (max-width: 700px) {
+  .souvenirs-admin-fields, .souvenirs-admin-moments { grid-template-columns: 1fr !important; }
+  .souvenirs-admin-header { flex-direction: column; align-items: stretch !important; }
+  .souvenirs-admin-toggle { align-self: flex-start; }
+}
 </style>
 </head>
 <body>
@@ -305,8 +311,9 @@ const TABS = [
   { key: "cagnotte", label: "Cagnotte" },
   { key: "transport", label: "Transports" },
   { key: "chambres", label: "Logements" },
+  { key: "souvenirs", label: "Souvenirs" },
 ];
-const GUEST_TABS = ["cagnotte", "transport", "chambres"];
+const GUEST_TABS = ["cagnotte", "transport", "chambres", "souvenirs"];
 const GUEST_ONLY_TABS = [{ key: "programme", label: "Programme" }];
 const ORGA_CODE = "MERCI";
 const LOGEMENTS_EDIT_CODE = "LOGEMENTSVF";
@@ -315,6 +322,24 @@ const PROGRAMME_STORAGE_KEY = "planning-mariage-derouleJ";
 const ANNUAIRE_STORAGE_KEY = "planning-mariage-annuaire";
 const GUEST_PROGRAMME_STORAGE_KEY = "planning-mariage-programme-invites";
 const CAGNOTTE_STORAGE_KEY = "planning-mariage-cagnotte";
+const SOUVENIRS_STORAGE_KEY = "planning-mariage-souvenirs";
+const SOUVENIR_MOMENTS = [
+  { key: "deco", label: "Déco & Préparatifs", emoji: "🌿" },
+  { key: "shooting", label: "Préparation & shooting des mariés", emoji: "📷" },
+  { key: "groupe", label: "Photos de groupe", emoji: "👨‍👩‍👧‍👦" },
+  { key: "cocktail", label: "Cocktail", emoji: "🥂" },
+  { key: "repas", label: "Repas", emoji: "🍽️" },
+  { key: "soiree", label: "Soirée", emoji: "🎉" },
+  { key: "brunch", label: "Brunch", emoji: "🥐" },
+  { key: "photobooth", label: "Photobooth", emoji: "🎞️" },
+];
+const DEFAULT_SOUVENIRS = {
+  videoUrl: "",
+  videoDownloadUrl: "",
+  uploadLink: "https://1drv.ms/f/c/cd54ad9d5312768e/IgD8eVgOx73vQYY0Rp5ywCgcAd2aWqPN8juF46TK1_nvQ1g?e=2Ynf6I",
+  moments: Object.fromEntries(SOUVENIR_MOMENTS.map((m) => [m.key, { link: "", photo: "" }])),
+};
+
 const STATUS_LABEL = { todo: "À faire", progress: "En cours", done: "Fait" };
 const CATCH_ALL = "Tous / Non assigné";
 
@@ -492,6 +517,9 @@ function App() {
   const [cagnotteLinkInput, setCagnotteLinkInput] = useState("");
   const [cagnotteTextInput, setCagnotteTextInput] = useState("");
   const [showQrCode, setShowQrCode] = useState(false);
+  const [souvenirs, setSouvenirs] = useState(null);
+  const [showSouvenirsEdit, setShowSouvenirsEdit] = useState(false);
+  const [souvenirsDraft, setSouvenirsDraft] = useState(null);
   const [showGuestProgrammeEdit, setShowGuestProgrammeEdit] = useState(false);
   const [guestProgrammeDraftText, setGuestProgrammeDraftText] = useState("");
   const [guestProgrammeSaveError, setGuestProgrammeSaveError] = useState("");
@@ -519,7 +547,7 @@ function App() {
     let cancelled = false;
     (async () => {
       try {
-        const [t, r, c, tr, lg, pg, an, gp, cg, cd] = await Promise.all([
+        const [t, r, c, tr, lg, pg, an, gp, cg, cd, sv] = await Promise.all([
           window.storage.get(STORAGE_KEY, true).catch(() => null),
           window.storage.get(ROSTER_KEY, true).catch(() => null),
           window.storage.get(TRANSPORT_STORAGE_KEY, true).catch(() => null),
@@ -530,6 +558,7 @@ function App() {
           window.storage.get(GUEST_PROGRAMME_STORAGE_KEY, true).catch(() => null),
           window.storage.get(CAGNOTTE_STORAGE_KEY, true).catch(() => null),
           window.storage.get(COVOIT_DEMANDES_STORAGE_KEY, true).catch(() => null),
+          window.storage.get(SOUVENIRS_STORAGE_KEY, true).catch(() => null),
         ]);
         if (!cancelled) {
           setTasks(t ? JSON.parse(t.value) : DEFAULT_TASKS);
@@ -542,6 +571,7 @@ function App() {
           setGuestProgramme(gp ? JSON.parse(gp.value) : DEFAULT_GUEST_PROGRAMME);
           setCagnotte(cg ? JSON.parse(cg.value) : DEFAULT_CAGNOTTE);
           setCovoitDemandes(cd ? JSON.parse(cd.value) : DEFAULT_COVOIT_DEMANDES);
+          setSouvenirs(sv ? JSON.parse(sv.value) : DEFAULT_SOUVENIRS);
         }
       } catch {
         if (!cancelled) {
@@ -555,6 +585,7 @@ function App() {
           setGuestProgramme(DEFAULT_GUEST_PROGRAMME);
           setCagnotte(DEFAULT_CAGNOTTE);
           setCovoitDemandes(DEFAULT_COVOIT_DEMANDES);
+          setSouvenirs(DEFAULT_SOUVENIRS);
         }
       }
     })();
@@ -584,6 +615,7 @@ function App() {
   const updateAnnuaire = (next) => { setAnnuaire(next); persist(ANNUAIRE_STORAGE_KEY, next); };
   const updateGuestProgramme = (next) => { setGuestProgramme(next); persist(GUEST_PROGRAMME_STORAGE_KEY, next); };
   const updateCagnotte = (next) => { setCagnotte(next); persist(CAGNOTTE_STORAGE_KEY, next); };
+  const updateSouvenirs = (next) => { setSouvenirs(next); persist(SOUVENIRS_STORAGE_KEY, next); };
 
   const checkAdminCode = () => {
     if (adminCodeInput.replace(/\s/g, "").toUpperCase() === LOGEMENTS_EDIT_CODE) {
@@ -595,6 +627,7 @@ function App() {
       setGuestProgrammeDraftText(JSON.stringify(guestProgramme, null, 2));
       setCagnotteLinkInput(cagnotte?.link || "");
       setCagnotteTextInput(cagnotte?.text || "");
+      setSouvenirsDraft(souvenirs ? JSON.parse(JSON.stringify(souvenirs)) : DEFAULT_SOUVENIRS);
     } else {
       setAdminCodeError("Code incorrect.");
     }
@@ -665,6 +698,7 @@ function App() {
     setShowAnnuaireEdit(false);
     setShowGuestProgrammeEdit(false);
     setShowCagnotteEdit(false);
+    setShowSouvenirsEdit(false);
     setShowBulkImport(false);
   };
 
@@ -2447,6 +2481,128 @@ function App() {
         </>
       )}
 
+      {activeTab === "souvenirs" && souvenirs && (
+        <>
+          <section style={styles.souvenirsVideoCard}>
+            <h2 style={styles.overviewTitle}>La vidéo du mariage</h2>
+            {souvenirs.videoUrl ? (
+              <div style={styles.souvenirsActions}>
+                <a href={souvenirs.videoUrl} target="_blank" rel="noopener noreferrer" style={styles.pdfBtn}>▶ Voir la vidéo</a>
+                {souvenirs.videoDownloadUrl && (
+                  <a href={souvenirs.videoDownloadUrl} target="_blank" rel="noopener noreferrer" style={{ ...styles.pdfBtn, borderColor: "#9C4A1C", color: "#9C4A1C" }}>⬇ Télécharger</a>
+                )}
+              </div>
+            ) : (
+              <p style={styles.overviewEmpty}>Vidéo à venir — elle apparaîtra ici dès qu'elle sera prête.</p>
+            )}
+            <p style={styles.souvenirsThanks}>Un grand merci à Helmar (photographe) et Noha (vidéaste) pour ces merveilleux souvenirs 🙏</p>
+          </section>
+
+          <section style={styles.souvenirsUploadCard}>
+            <span style={styles.souvenirsArrow}>📥</span>
+            <h2 style={styles.overviewTitle}>Déposez vos photos</h2>
+            <p style={styles.souvenirsCaption}>Toutes vos photos sont les bienvenues, merci de les partager ici ! 📸</p>
+            {souvenirs.uploadLink ? (
+              <a href={souvenirs.uploadLink} target="_blank" rel="noopener noreferrer" style={styles.souvenirsUploadBtn}>Ouvrir le dossier</a>
+            ) : <p style={styles.overviewEmpty}>Lien à venir</p>}
+          </section>
+
+          <section style={styles.overview}>
+            <h2 style={styles.overviewTitle}>Par moment</h2>
+            <div className="moments-grid" style={styles.momentsGrid}>
+              {SOUVENIR_MOMENTS.map((m) => {
+                const data = souvenirs.moments?.[m.key] || { link: "", photo: "" };
+                const cover = data.photo ? <img src={data.photo} alt={m.label} style={styles.momentCoverImg} /> : (
+                  <div style={styles.momentPlaceholder}><span>{m.emoji}</span></div>
+                );
+                return (
+                  <div key={m.key} style={styles.momentCard}>
+                    {data.link ? <a href={data.link} target="_blank" rel="noopener noreferrer">{cover}</a> : cover}
+                    <div style={styles.momentCardBody}>
+                      <span style={styles.momentCardTitle}>{m.label}</span>
+                      {!data.link && <span style={styles.momentComingSoon}>(à venir)</span>}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {userTeam === "orga" && (
+            <>
+              <section style={styles.souvenirsAdminCard}>
+                <div className="souvenirs-admin-header" style={styles.souvenirsAdminHeader}>
+                  <div>
+                    <div style={styles.souvenirsAdminKicker}>ESPACE ORGANISATEUR</div>
+                    <h3 style={styles.souvenirsAdminTitle}>Gérer les souvenirs</h3>
+                    <p style={styles.souvenirsAdminIntro}>Ajoute les liens vers les albums et, si tu le souhaites, une image de couverture. Les invités verront automatiquement les albums configurés ici.</p>
+                  </div>
+                  <button onClick={() => { setShowSouvenirsEdit((v) => !v); setSouvenirsDraft(JSON.parse(JSON.stringify(souvenirs))); }} style={styles.souvenirsAdminToggle}>
+                    {showSouvenirsEdit ? "Fermer" : "✎ Modifier"}
+                  </button>
+                </div>
+                {showSouvenirsEdit && souvenirsDraft && (
+                  <div style={styles.souvenirsAdminBody}>
+                    <div style={styles.souvenirsAdminSection}>
+                      <h4 style={styles.souvenirsAdminSectionTitle}>🎬 Vidéo du mariage</h4>
+                      <div className="souvenirs-admin-fields" style={styles.souvenirsAdminFields}>
+                        <div style={styles.fieldGroup}>
+                          <label style={styles.fieldLabel}>Lien de visionnage</label>
+                          <input type="text" value={souvenirsDraft.videoUrl || ""} onChange={(e) => setSouvenirsDraft({ ...souvenirsDraft, videoUrl: e.target.value })} placeholder="https://…" style={styles.textInput} />
+                        </div>
+                        <div style={styles.fieldGroup}>
+                          <label style={styles.fieldLabel}>Lien de téléchargement <span style={styles.optionalLabel}>(optionnel)</span></label>
+                          <input type="text" value={souvenirsDraft.videoDownloadUrl || ""} onChange={(e) => setSouvenirsDraft({ ...souvenirsDraft, videoDownloadUrl: e.target.value })} placeholder="https://…" style={styles.textInput} />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div style={styles.souvenirsAdminSection}>
+                      <h4 style={styles.souvenirsAdminSectionTitle}>📤 Dossier de dépôt des photos</h4>
+                      <div style={styles.fieldGroup}>
+                        <label style={styles.fieldLabel}>Lien du dossier partagé</label>
+                        <input type="text" value={souvenirsDraft.uploadLink || ""} onChange={(e) => setSouvenirsDraft({ ...souvenirsDraft, uploadLink: e.target.value })} placeholder="https://…" style={styles.textInput} />
+                      </div>
+                    </div>
+
+                    <div style={styles.souvenirsAdminSection}>
+                      <h4 style={styles.souvenirsAdminSectionTitle}>📸 Albums par moment</h4>
+                      <p style={styles.souvenirsAdminHint}>Pour chaque moment, mets le lien vers l'album. La photo de couverture est facultative : sans photo, l'emoji reste affiché.</p>
+                      <div className="souvenirs-admin-moments" style={styles.souvenirsAdminMoments}>
+                        {SOUVENIR_MOMENTS.map((m) => {
+                          const data = souvenirsDraft.moments?.[m.key] || { link: "", photo: "" };
+                          return (
+                            <div key={m.key} style={styles.souvenirAdminMoment}>
+                              <div style={styles.souvenirAdminMomentHead}>
+                                <span style={styles.souvenirAdminEmoji}>{m.emoji}</span>
+                                <span style={styles.souvenirAdminMomentTitle}>{m.label}</span>
+                              </div>
+                              <label style={styles.fieldLabel}>Lien de l'album</label>
+                              <input type="text" value={data.link} onChange={(e) => setSouvenirsDraft({ ...souvenirsDraft, moments: { ...souvenirsDraft.moments, [m.key]: { ...data, link: e.target.value } } })} placeholder="https://…" style={styles.textInput} />
+                              <label style={{ ...styles.fieldLabel, marginTop: 8 }}>Photo de couverture <span style={styles.optionalLabel}>(URL, optionnel)</span></label>
+                              <input type="text" value={data.photo} onChange={(e) => setSouvenirsDraft({ ...souvenirsDraft, moments: { ...souvenirsDraft.moments, [m.key]: { ...data, photo: e.target.value } } })} placeholder="https://…" style={styles.textInput} />
+                              <div style={styles.souvenirAdminPreview}>
+                                {data.photo ? <img src={data.photo} alt="Aperçu" style={styles.souvenirAdminPreviewImg} /> : <span>{m.emoji}</span>}
+                                <span>{data.link ? "Album configuré" : "Pas encore configuré"}</span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div style={styles.souvenirsAdminActions}>
+                      <button onClick={() => { updateSouvenirs(souvenirsDraft); setShowSouvenirsEdit(false); }} style={styles.saveBtn}>Enregistrer les modifications</button>
+                      <button onClick={() => setShowSouvenirsEdit(false)} style={styles.cancelBtn}>Annuler</button>
+                    </div>
+                  </div>
+                )}
+              </section>
+            </>
+          )}
+        </>
+      )}
+
       {showQrCode && (
         <div style={styles.modalOverlay} onClick={() => setShowQrCode(false)}>
           <div style={{ ...styles.modalCard, maxWidth: 320, textAlign: "center" }} onClick={(e) => e.stopPropagation()}>
@@ -2516,6 +2672,7 @@ function Fonts() {
       @import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,600;0,700;1,500&family=Caveat:wght@500;600&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
 	@media (max-width: 560px) {
+	  .moments-grid { grid-template-columns: repeat(2, 1fr) !important; }
 	  .vine-side {
 		display: none;
 	  }
@@ -2838,7 +2995,7 @@ const styles = {
   timeInput: { fontSize: 13, padding: "0 10px", borderRadius: 8, border: "1px solid #E3D5BE", background: "#fff", height: 38, width: 110, boxSizing: "border-box" },
   textInput: { fontFamily: "sans-serif", fontSize: 13, padding: "0 12px", borderRadius: 8, border: "1px solid #E3D5BE", background: "#fff", height: 38, width: 260, boxSizing: "border-box" },
   addBtn: { fontFamily: "'JetBrains Mono', monospace", fontSize: 12, fontWeight: 600, padding: "9px 18px", borderRadius: 8, border: "none", background: "#C15E26", color: "#FFF8ED", cursor: "pointer" },
-  overview: { maxWidth: 1100, margin: "0 auto 16px", background: "#FFFFFFAA", border: "1px solid #E3D5BE", borderRadius: 14, padding: "16px 18px" },
+  overview: { maxWidth: 1100, width: "100%", margin: "0 auto 16px", background: "#FFFFFFAA", border: "1px solid #E3D5BE", borderRadius: 14, padding: "16px 18px", boxSizing: "border-box" },
   overviewTitle: { fontFamily: "system-ui, sans-serif", fontWeight: 700, fontSize: 18, color: "#7A3A16", margin: "0 0 14px", borderBottom: "1px solid #E3D5BE", paddingBottom: 10 },
   overviewRow: { display: "flex", alignItems: "flex-start", gap: 14, padding: "10px 0", borderBottom: "1px solid #F0E4CE" },
   overviewName: { flex: "0 0 130px", fontFamily: "'JetBrains Mono', monospace", fontSize: 13, fontWeight: 700, paddingTop: 5 },
@@ -2871,6 +3028,40 @@ const styles = {
   downloadGroup: { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" },
   pdfLabel: { fontSize: 11, color: "#9C7B52", marginBottom: 8, display: "block" },
   pdfBtn: { fontFamily: "'JetBrains Mono', monospace", fontSize: 11, fontWeight: 600, padding: "6px 13px", borderRadius: 999, border: "1px solid", background: "#fff", cursor: "pointer" },
+  souvenirsVideoCard: { maxWidth: 1100, margin: "0 auto 16px", textAlign: "center", background: "#FFFFFFAA", border: "1px solid #E3D5BE", borderRadius: 14, padding: "26px 20px", boxSizing: "border-box" },
+  souvenirsActions: { display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "center", marginTop: 10 },
+  souvenirsThanks: { fontFamily: "sans-serif", fontSize: 12.5, color: "#9C7B52", fontStyle: "italic", marginTop: 16, paddingTop: 12, borderTop: "1px dashed #E3D5BE" },
+  souvenirsUploadCard: { maxWidth: 1100, margin: "0 auto 16px", textAlign: "center", background: "#F2E9D8", border: "1px solid #E0CFA8", borderRadius: 14, padding: "22px 20px", boxSizing: "border-box" },
+  souvenirsArrow: { display: "block", fontSize: 30, animation: "bounce 1.4s ease-in-out infinite" },
+  souvenirsCaption: { fontFamily: "sans-serif", fontSize: 13.5, color: "#7A3A16", margin: "4px 0 14px" },
+  souvenirsUploadBtn: { display: "inline-block", fontFamily: "'JetBrains Mono', monospace", fontSize: 13, fontWeight: 700, color: "#fff", background: "#C15E26", padding: "11px 24px", borderRadius: 999, textDecoration: "none" },
+  souvenirsAdminCard: { maxWidth: 1100, margin: "0 auto 16px", background: "#FFF8ED", border: "1px solid #DCC5A3", borderRadius: 14, boxSizing: "border-box", overflow: "hidden", boxShadow: "0 2px 8px rgba(59,42,31,0.05)" },
+  souvenirsAdminHeader: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 18, padding: "18px 20px", background: "#F3E7D4", borderBottom: "1px solid #E3D5BE" },
+  souvenirsAdminKicker: { fontFamily: "'JetBrains Mono', monospace", fontSize: 9.5, fontWeight: 700, letterSpacing: "1.2px", color: "#B08A63", marginBottom: 3 },
+  souvenirsAdminTitle: { fontFamily: "system-ui, sans-serif", fontSize: 18, fontWeight: 750, color: "#7A3A16", margin: 0 },
+  souvenirsAdminIntro: { fontFamily: "sans-serif", fontSize: 12.5, color: "#7A6652", margin: "5px 0 0", maxWidth: 760, lineHeight: 1.45 },
+  souvenirsAdminToggle: { flex: "0 0 auto", border: "1px solid #C15E26", background: "#C15E26", color: "#fff", borderRadius: 999, padding: "9px 16px", fontFamily: "'JetBrains Mono', monospace", fontSize: 11.5, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" },
+  souvenirsAdminBody: { padding: "18px 20px 20px" },
+  souvenirsAdminSection: { padding: "0 0 18px", marginBottom: 18, borderBottom: "1px solid #E9DDCA" },
+  souvenirsAdminSectionTitle: { fontFamily: "system-ui, sans-serif", fontSize: 14.5, fontWeight: 750, color: "#7A3A16", margin: "0 0 11px" },
+  souvenirsAdminFields: { display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 12 },
+  souvenirsAdminHint: { fontFamily: "sans-serif", fontSize: 12, color: "#8A7156", margin: "-3px 0 12px", lineHeight: 1.45 },
+  souvenirsAdminMoments: { display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 12 },
+  souvenirAdminMoment: { background: "#fff", border: "1px solid #E3D5BE", borderRadius: 11, padding: 12 },
+  souvenirAdminMomentHead: { display: "flex", alignItems: "center", gap: 8, marginBottom: 10 },
+  souvenirAdminEmoji: { fontSize: 22, lineHeight: 1 },
+  souvenirAdminMomentTitle: { fontFamily: "system-ui, sans-serif", fontSize: 13.5, fontWeight: 750, color: "#3B2A1F" },
+  optionalLabel: { fontWeight: 400, color: "#B08A63" },
+  souvenirAdminPreview: { display: "flex", alignItems: "center", gap: 8, marginTop: 10, minHeight: 34, color: "#9C7B52", fontFamily: "'JetBrains Mono', monospace", fontSize: 9.5 },
+  souvenirAdminPreviewImg: { width: 54, height: 34, objectFit: "cover", borderRadius: 6, border: "1px solid #E3D5BE" },
+  souvenirsAdminActions: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" },
+  momentsGrid: { display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 14 },
+  momentCard: { background: "#fff", border: "1px solid #F0E4CE", borderRadius: 12, overflow: "hidden", boxShadow: "0 1px 2px rgba(59,42,31,0.05)", display: "flex", flexDirection: "column" },
+  momentCoverImg: { width: "100%", height: 100, objectFit: "cover", display: "block" },
+  momentPlaceholder: { width: "100%", height: 100, display: "flex", alignItems: "center", justifyContent: "center", background: "linear-gradient(135deg,#F2E9D8,#E3D5BE)", fontSize: 42 },
+  momentCardBody: { padding: "10px 12px", display: "flex", flexDirection: "column", alignItems: "center", gap: 4, textAlign: "center" },
+  momentCardTitle: { fontFamily: "sans-serif", fontSize: 13, fontWeight: 700, color: "#3B2A1F" },
+  momentComingSoon: { fontFamily: "'JetBrains Mono', monospace", fontSize: 11, fontStyle: "italic", color: "#C7A87E" },
   footer: { textAlign: "center", fontSize: 11, color: "#C7A87E" },
   modalOverlay: { position: "fixed", inset: 0, background: "rgba(59,42,31,0.35)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: 20 },
   modalCard: { background: "#FFF8ED", border: "1px solid #E3D5BE", borderRadius: 16, padding: "26px 28px", maxWidth: 420, width: "100%", position: "relative", boxShadow: "0 12px 40px rgba(59,42,31,0.25)" },
