@@ -520,6 +520,8 @@ function App() {
   const [souvenirs, setSouvenirs] = useState(null);
   const [showSouvenirsEdit, setShowSouvenirsEdit] = useState(false);
   const [souvenirsDraft, setSouvenirsDraft] = useState(null);
+  const [souvenirCoverImages, setSouvenirCoverImages] = useState({});
+  const [souvenirCoverStatus, setSouvenirCoverStatus] = useState({});
   const [showGuestProgrammeEdit, setShowGuestProgrammeEdit] = useState(false);
   const [guestProgrammeDraftText, setGuestProgrammeDraftText] = useState("");
   const [guestProgrammeSaveError, setGuestProgrammeSaveError] = useState("");
@@ -547,7 +549,7 @@ function App() {
     let cancelled = false;
     (async () => {
       try {
-        const [t, r, c, tr, lg, pg, an, gp, cg, cd, sv] = await Promise.all([
+        const [t, r, c, tr, lg, pg, an, gp, cg, cd, sv, coverDocs] = await Promise.all([
           window.storage.get(STORAGE_KEY, true).catch(() => null),
           window.storage.get(ROSTER_KEY, true).catch(() => null),
           window.storage.get(TRANSPORT_STORAGE_KEY, true).catch(() => null),
@@ -559,6 +561,7 @@ function App() {
           window.storage.get(CAGNOTTE_STORAGE_KEY, true).catch(() => null),
           window.storage.get(COVOIT_DEMANDES_STORAGE_KEY, true).catch(() => null),
           window.storage.get(SOUVENIRS_STORAGE_KEY, true).catch(() => null),
+          Promise.all(SOUVENIR_MOMENTS.map((m) => window.storage.get(`planning-mariage-souvenir-cover-${m.key}`, true).catch(() => null))),
         ]);
         if (!cancelled) {
           setTasks(t ? JSON.parse(t.value) : DEFAULT_TASKS);
@@ -572,6 +575,11 @@ function App() {
           setCagnotte(cg ? JSON.parse(cg.value) : DEFAULT_CAGNOTTE);
           setCovoitDemandes(cd ? JSON.parse(cd.value) : DEFAULT_COVOIT_DEMANDES);
           setSouvenirs(sv ? JSON.parse(sv.value) : DEFAULT_SOUVENIRS);
+          const loadedCovers = {};
+          SOUVENIR_MOMENTS.forEach((m, i) => {
+            if (coverDocs[i]?.value) loadedCovers[m.key] = coverDocs[i].value;
+          });
+          setSouvenirCoverImages(loadedCovers);
         }
       } catch {
         if (!cancelled) {
@@ -688,6 +696,69 @@ function App() {
       setGuestProgrammeSaveError("JSON invalide — vérifiez les virgules et les guillemets.");
     }
   };
+  const uploadSouvenirCover = async (momentKey, file) => {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setSouvenirCoverStatus((v) => ({ ...v, [momentKey]: "Choisis un fichier image." }));
+      return;
+    }
+    setSouvenirCoverStatus((v) => ({ ...v, [momentKey]: "Préparation de l’image…" }));
+    try {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error("Lecture du fichier impossible."));
+        reader.onload = () => {
+          const image = new Image();
+          image.onerror = () => reject(new Error("Image illisible."));
+          image.onload = () => {
+            const maxSide = 1200;
+            const scale = Math.min(1, maxSide / Math.max(image.width, image.height));
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.max(1, Math.round(image.width * scale));
+            canvas.height = Math.max(1, Math.round(image.height * scale));
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+            let quality = 0.78;
+            let output = canvas.toDataURL("image/jpeg", quality);
+            while (output.length > 820000 && quality > 0.42) {
+              quality -= 0.08;
+              output = canvas.toDataURL("image/jpeg", quality);
+            }
+            if (output.length > 820000) {
+              reject(new Error("Photo trop volumineuse même après compression. Essaie une autre image."));
+              return;
+            }
+            resolve(output);
+          };
+          image.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+      });
+      await window.storage.set(`planning-mariage-souvenir-cover-${momentKey}`, dataUrl);
+      setSouvenirCoverImages((v) => ({ ...v, [momentKey]: dataUrl }));
+      setSouvenirCoverStatus((v) => ({ ...v, [momentKey]: "Photo enregistrée ✓" }));
+    } catch (err) {
+      console.error("Upload couverture souvenir:", err);
+      setSouvenirCoverStatus((v) => ({ ...v, [momentKey]: `Échec : ${err.message || "erreur de sauvegarde"}` }));
+    }
+  };
+
+  const removeSouvenirCover = async (momentKey) => {
+    setSouvenirCoverStatus((v) => ({ ...v, [momentKey]: "Suppression…" }));
+    try {
+      await window.storage.delete(`planning-mariage-souvenir-cover-${momentKey}`);
+      setSouvenirCoverImages((v) => {
+        const next = { ...v };
+        delete next[momentKey];
+        return next;
+      });
+      setSouvenirCoverStatus((v) => ({ ...v, [momentKey]: "Photo supprimée." }));
+    } catch (err) {
+      console.error("Suppression couverture souvenir:", err);
+      setSouvenirCoverStatus((v) => ({ ...v, [momentKey]: "Suppression impossible." }));
+    }
+  };
+
   const saveCagnotteEdit = () => {
     updateCagnotte({ text: cagnotteTextInput, link: cagnotteLinkInput.trim() });
     setShowCagnotteEdit(false);
@@ -1236,7 +1307,7 @@ function App() {
             >
               <span style={styles.teamGateBtnTitle}>Équipe Orga</span>
             </button>
-            <button onClick={() => { setUserTeam("invite"); setActiveTab("programme"); }} style={styles.teamGateBtn}>
+            <button onClick={() => { setUserTeam("invite"); setActiveTab("souvenirs"); }} style={styles.teamGateBtn}>
               <span style={styles.teamGateBtnTitle}>Invité·e</span>
             </button>
           </div>
@@ -1283,7 +1354,7 @@ function App() {
     );
   }
 
-  const visibleTabs = userTeam === "orga" ? TABS : [...GUEST_ONLY_TABS, ...TABS.filter((t) => GUEST_TABS.includes(t.key))];
+  const visibleTabs = userTeam === "orga" ? TABS : TABS.filter((t) => GUEST_TABS.includes(t.key));
 
   const dayTasks = tasks.filter((t) => t.day === day);
   const visible = dayTasks.filter((t) => personFilter.length === 0 || t.people.length === 0 || t.people.some((p) => personFilter.includes(p)));
@@ -1303,7 +1374,7 @@ function App() {
         <p style={styles.monogram}>Domaine de Bel-Air</p>
         <div style={styles.stamp}>26.09.26</div>
         <h1 style={styles.title}>Organisation du mariage</h1>
-        <button onClick={() => { setUserTeam(null); setShowOrgaCode(false); setOrgaCodeInput(""); setOrgaCodeError(""); }} style={styles.switchTeamLink}>
+        <button onClick={() => { setUserTeam(null); setActiveTab("souvenirs"); setShowOrgaCode(false); setOrgaCodeInput(""); setOrgaCodeError(""); }} style={styles.switchTeamLink}>
           {userTeam === "orga" ? "Équipe Orga" : "Invité·e"} · changer
         </button>
       </header>
@@ -2512,7 +2583,8 @@ function App() {
             <div className="moments-grid" style={styles.momentsGrid}>
               {SOUVENIR_MOMENTS.map((m) => {
                 const data = souvenirs.moments?.[m.key] || { link: "", photo: "" };
-                const cover = data.photo ? <img src={data.photo} alt={m.label} style={styles.momentCoverImg} /> : (
+                const coverSrc = souvenirCoverImages[m.key] || data.photo;
+                const cover = coverSrc ? <img src={coverSrc} alt={m.label} style={styles.momentCoverImg} /> : (
                   <div style={styles.momentPlaceholder}><span>{m.emoji}</span></div>
                 );
                 return (
@@ -2535,7 +2607,7 @@ function App() {
                   <div>
                     <div style={styles.souvenirsAdminKicker}>ESPACE ORGANISATEUR</div>
                     <h3 style={styles.souvenirsAdminTitle}>Gérer les souvenirs</h3>
-                    <p style={styles.souvenirsAdminIntro}>Ajoute les liens vers les albums et, si tu le souhaites, une image de couverture. Les invités verront automatiquement les albums configurés ici.</p>
+                    <p style={styles.souvenirsAdminIntro}>Ajoute les liens vers les albums et choisis directement les photos de couverture depuis ton appareil. Les invités verront automatiquement les albums configurés ici.</p>
                   </div>
                   <button onClick={() => { setShowSouvenirsEdit((v) => !v); setSouvenirsDraft(JSON.parse(JSON.stringify(souvenirs))); }} style={styles.souvenirsAdminToggle}>
                     {showSouvenirsEdit ? "Fermer" : "✎ Modifier"}
@@ -2567,7 +2639,7 @@ function App() {
 
                     <div style={styles.souvenirsAdminSection}>
                       <h4 style={styles.souvenirsAdminSectionTitle}>📸 Albums par moment</h4>
-                      <p style={styles.souvenirsAdminHint}>Pour chaque moment, mets le lien vers l'album. La photo de couverture est facultative : sans photo, l'emoji reste affiché.</p>
+                      <p style={styles.souvenirsAdminHint}>Pour chaque moment, mets le lien vers l'album puis sélectionne une photo depuis ton ordinateur ou téléphone. Elle sera compressée et enregistrée dans Firestore ; aucune URL d’image à copier.</p>
                       <div className="souvenirs-admin-moments" style={styles.souvenirsAdminMoments}>
                         {SOUVENIR_MOMENTS.map((m) => {
                           const data = souvenirsDraft.moments?.[m.key] || { link: "", photo: "" };
@@ -2579,12 +2651,23 @@ function App() {
                               </div>
                               <label style={styles.fieldLabel}>Lien de l'album</label>
                               <input type="text" value={data.link} onChange={(e) => setSouvenirsDraft({ ...souvenirsDraft, moments: { ...souvenirsDraft.moments, [m.key]: { ...data, link: e.target.value } } })} placeholder="https://…" style={styles.textInput} />
-                              <label style={{ ...styles.fieldLabel, marginTop: 8 }}>Photo de couverture <span style={styles.optionalLabel}>(URL, optionnel)</span></label>
-                              <input type="text" value={data.photo} onChange={(e) => setSouvenirsDraft({ ...souvenirsDraft, moments: { ...souvenirsDraft.moments, [m.key]: { ...data, photo: e.target.value } } })} placeholder="https://…" style={styles.textInput} />
+                              <label style={{ ...styles.fieldLabel, marginTop: 8 }}>Photo de couverture</label>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                onChange={(e) => uploadSouvenirCover(m.key, e.target.files?.[0])}
+                                style={styles.textInput}
+                              />
                               <div style={styles.souvenirAdminPreview}>
-                                {data.photo ? <img src={data.photo} alt="Aperçu" style={styles.souvenirAdminPreviewImg} /> : <span>{m.emoji}</span>}
-                                <span>{data.link ? "Album configuré" : "Pas encore configuré"}</span>
+                                {(souvenirCoverImages[m.key] || data.photo) ?
+                                  <img src={souvenirCoverImages[m.key] || data.photo} alt="Aperçu" style={styles.souvenirAdminPreviewImg} /> :
+                                  <span>{m.emoji}</span>}
+                                <span>{souvenirCoverStatus[m.key] || (data.link ? "Album configuré" : "Pas encore configuré")}</span>
                               </div>
+                              {(souvenirCoverImages[m.key] || data.photo) && (
+                                <button type="button" onClick={() => removeSouvenirCover(m.key)} style={styles.cancelBtn}>Supprimer la couverture</button>
+                              )}
+                              <p style={styles.souvenirsAdminHint}>Image redimensionnée et compressée automatiquement avant sauvegarde.</p>
                             </div>
                           );
                         })}
