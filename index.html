@@ -1379,7 +1379,7 @@ function App() {
         </button>
       </header>
 
-      <nav className="top-tabs" style={styles.topTabs}>
+      <nav className={`top-tabs ${userTeam === "invite" ? "top-tabs-guest" : ""}`} style={styles.topTabs}>
         {visibleTabs.map((tb) => (
           <button key={tb.key} onClick={() => setActiveTab(tb.key)} style={{ ...styles.topTab, ...(activeTab === tb.key ? styles.topTabActive : {}) }}>
             {tb.label}
@@ -2766,17 +2766,21 @@ function Fonts() {
 		max-width: none !important;
 		margin-left: 0 !important;
 		margin-right: 0 !important;
-
 		justify-content: flex-start !important;
 		flex-wrap: nowrap !important;
-
 		overflow-x: auto !important;
 		overflow-y: hidden;
 		-webkit-overflow-scrolling: touch;
-
 		padding-left: 0 !important;
 		padding-right: 0 !important;
 	  }
+
+      /* Les deux onglets invités tiennent sur une ligne : on les centre. */
+      .top-tabs.top-tabs-guest {
+        justify-content: center !important;
+        overflow-x: visible !important;
+        width: 100% !important;
+      }
 	  
 	  .day-tabs-scroll {
 		justify-content: flex-start !important;
